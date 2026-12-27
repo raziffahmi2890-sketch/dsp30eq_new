@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- RafaDSP adaptive icon foreground: EQ fader bars in cyan #00F3FF -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group>
+        <path
+            android:strokeColor="#00F3FF"
+            android:strokeWidth="7"
+            android:strokeLineCap="round"
+            android:pathData="
+                M36,82 V58
+                M46,82 V40
+                M56,82 V66
+                M66,82 V46
+                M76,82 V54
+                M84,82 V38" />
+    </group>
+</vector>
