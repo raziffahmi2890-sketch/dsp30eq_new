@@ -25,9 +25,19 @@ class AudioDeviceProfileManager(context: Context) {
 
     private var callback: AudioDeviceCallback? = null
 
+    /** Mengembalikan daftar perangkat output. getDevices(int) baru tersedia sejak API 28. */
+    private fun getOutputDevices(): List<AudioDeviceInfo> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.toList().orEmpty()
+        } else {
+            // getDevices(int) tidak tersedia di bawah API 28; default kosong (ditangani sebagai SPEAKER).
+            emptyList()
+        }
+    }
+
     val activeDevice: AudioDeviceInfo?
         get() {
-            val outputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.toList().orEmpty()
+            val outputs = getOutputDevices()
             val type = detectProfileType(outputs)
             return pickDevice(outputs, type)
         }
@@ -40,18 +50,22 @@ class AudioDeviceProfileManager(context: Context) {
         }
 
     val activeDeviceType: DeviceProfileType
-        get() = detectProfileType(
-            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.toList().orEmpty()
-        )
+        get() = detectProfileType(getOutputDevices())
 
     fun outputSampleRate(): Int {
-        val raw = audioManager?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
-        return raw?.toIntOrNull()?.takeIf { it > 0 } ?: 48000
+        // PROPERTY_OUTPUT_SAMPLE_RATE baru tersedia sejak API 28.
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val raw = audioManager?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
+            raw?.toIntOrNull()?.takeIf { it > 0 } ?: 48000
+        } else 48000
     }
 
     fun outputFramesPerBuffer(): Int {
-        val raw = audioManager?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
-        return raw?.toIntOrNull()?.takeIf { it > 0 } ?: 256
+        // PROPERTY_OUTPUT_FRAMES_PER_BUFFER baru tersedia sejak API 28.
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val raw = audioManager?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)
+            raw?.toIntOrNull()?.takeIf { it > 0 } ?: 256
+        } else 256
     }
 
     var autoSwitchEnabled: Boolean

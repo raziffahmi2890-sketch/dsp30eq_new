@@ -272,7 +272,7 @@ class DspEngineManager private constructor() {
     }
 
     private fun buildOutputInfo(status: EngineStatus): OutputInfo {
-        val deviceName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val deviceName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull()?.productName?.toString()
         } else null
 
