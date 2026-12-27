@@ -6,6 +6,30 @@ on:
       - main
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Pilih jenis APK yang di-build'
+        required: false
+        type: choice
+        default: 'both'
+        options:
+          - both
+          - debug
+          - release
+      create_release:
+        description: 'Buat GitHub Release? (otomatis aktif jika run di tag v* dengan build release)'
+        required: false
+        type: boolean
+        default: false
+      tag_name:
+        description: 'Nama tag release (contoh: v1.0.0 — wajib diisi jika create_release aktif di branch)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -26,7 +50,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Cache Gradle Caches
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
@@ -36,39 +60,62 @@ jobs:
             ${{ runner.os }}-gradle-
 
       - name: Build Debug APK
+        if: github.event_name == 'push' || !inputs.build_type || inputs.build_type == 'both' || inputs.build_type == 'debug'
         run: ./gradlew assembleDebug
 
       - name: Build Release APK
+        if: github.event_name == 'push' || !inputs.build_type || inputs.build_type == 'both' || inputs.build_type == 'release'
         run: ./gradlew assembleRelease
 
       - name: Upload Debug APK
+        if: github.event_name == 'push' || !inputs.build_type || inputs.build_type == 'both' || inputs.build_type == 'debug'
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
 
       - name: Upload Release APK
+        if: github.event_name == 'push' || !inputs.build_type || inputs.build_type == 'both' || inputs.build_type == 'release'
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
   release:
     needs: build
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    if: >-
+      (startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.build_type != 'debug')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.build_type != 'debug')
 
     steps:
-      - name: Download Built Artifacts
+      - name: Validate Release Tag
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: |
+          if [ -z "${INPUT_TAG//[[:space:]]/}" ]; then
+            echo "::error::tag_name wajib diisi saat membuat release secara manual dari branch."
+            exit 1
+          fi
+
+      - name: Download Release APK Artifact
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: app-release-apk
+          path: artifacts/app-release-apk
 
       - name: Create Release and Upload Assets
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           files: |
-            artifacts/app-release-apk/app-release.apk
+            artifacts/app-release-apk/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
