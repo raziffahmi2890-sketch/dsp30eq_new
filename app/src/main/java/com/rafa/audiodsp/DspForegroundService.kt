@@ -8,8 +8,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 
 /**
- * Foreground Service with mediaPlayback service type to keep TaGunner EQ Premium DSP engine
- * active when the app is minimized or screen is off.
+ * Foreground Service with mediaPlayback service type to keep the global DSP engine
+ * active when the app is minimized or the screen is off.
  */
 class DspForegroundService : Service() {
 
@@ -19,12 +19,16 @@ class DspForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val engine = DspAudioEngine.getInstance()
         if (intent?.action == ACTION_STOP) {
-            DspEngineManager.getInstance().setEnabled(false)
-            stopForeground(true)
+            engine.setEnabled(false)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+
+        // Pastikan engine global aktif/terinisialisasi meski Activity/ViewModel sudah dihancurkan.
+        engine.initialize(this)
 
         val stopIntent = Intent(this, DspForegroundService::class.java).apply {
             action = ACTION_STOP
@@ -35,8 +39,8 @@ class DspForegroundService : Service() {
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TaGunner EQ Premium")
-            .setContentText("Global Audio DSP Engine Active (Session 0)")
+            .setContentTitle("RafaDSP 2.0")
+            .setContentText("Global Audio DSP Engine (Session 0)")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop DSP", stopPendingIntent)
             .setOngoing(true)
@@ -56,7 +60,7 @@ class DspForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "TaGunner DSP Foreground Service",
+                "RafaDSP Foreground Service",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Keeps global DSP engine running continuously in background"
@@ -69,7 +73,7 @@ class DspForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        private const val CHANNEL_ID = "tagunner_dsp_service_channel"
+        private const val CHANNEL_ID = "rafadsp_service_channel"
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_STOP = "com.rafa.audiodsp.ACTION_STOP_DSP"
 

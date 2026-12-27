@@ -1,29 +1,28 @@
 package com.rafa.audiodsp
 
-import kotlin.math.roundToInt
-
 /**
- * Mapped and interpolates UI frequency bands (5, 10, 15, 30, 35, 45 or Frequencies.BAND_COUNT)
- * to hardware DynamicsProcessing pre/post-EQ bands (up to 128 bands per channel).
+ * Memetakan dan menginterpolasi 30 band kurva UI ke jumlah band EQ hardware
+ * DynamicsProcessing (bisa lebih sedikit atau lebih banyak dari 30 band).
  */
 object EqBandMapper {
 
     fun mapToHardwareBands(sourceGains: List<Float>, targetBandCount: Int): List<Float> {
         if (sourceGains.isEmpty() || targetBandCount <= 0) return emptyList()
-        if (sourceGains.size == targetBandCount) {
-            return sourceGains.map { it.coerceIn(EQ_MIN_DB, EQ_MAX_DB) }
+        val safeGains = EqSettings.normalizeGains(sourceGains)
+        if (targetBandCount == 1) {
+            return listOf(safeGains.average().toFloat().coerceIn(EQ_MIN_DB, EQ_MAX_DB))
         }
+        if (safeGains.size == targetBandCount) return safeGains
 
         return List(targetBandCount) { targetIndex ->
-            val sourcePos = targetIndex.toFloat() * (sourceGains.size - 1) / (targetBandCount - 1).coerceAtLeast(1)
-            val lowerIndex = sourcePos.toInt().coerceIn(0, sourceGains.size - 1)
-            val upperIndex = (lowerIndex + 1).coerceAtMost(sourceGains.size - 1)
+            val sourcePos = targetIndex.toFloat() * (safeGains.size - 1) / (targetBandCount - 1)
+            val lowerIndex = sourcePos.toInt().coerceIn(0, safeGains.size - 1)
+            val upperIndex = (lowerIndex + 1).coerceAtMost(safeGains.size - 1)
             val fraction = sourcePos - lowerIndex
 
-            val lowerGain = sourceGains[lowerIndex]
-            val upperGain = sourceGains[upperIndex]
-            val interpolated = lowerGain + (upperGain - lowerGain) * fraction
-            interpolated.coerceIn(EQ_MIN_DB, EQ_MAX_DB)
+            val lowerGain = safeGains[lowerIndex]
+            val upperGain = safeGains[upperIndex]
+            (lowerGain + (upperGain - lowerGain) * fraction).coerceIn(EQ_MIN_DB, EQ_MAX_DB)
         }
     }
 }

@@ -7,6 +7,8 @@ import android.media.audiofx.Visualizer
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -42,7 +44,11 @@ class SpectrumAnalyzer {
             val range = Visualizer.getCaptureSizeRange()
             val minSize = range.getOrNull(0) ?: 128
             val maxSize = range.getOrNull(1) ?: 512
-            val captureSize = 512.coerceIn(minSize, maxSize)
+            // Ukuran capture harus pangkat dua di dalam rentang yang didukung hardware.
+            var captureSize = minSize.coerceAtLeast(1)
+            while (captureSize < 512 && captureSize * 2 <= maxSize) {
+                captureSize *= 2
+            }
             runCatching { viz.setCaptureSize(captureSize) }
             runCatching { viz.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED) }
             runCatching { viz.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS) }
@@ -75,27 +81,35 @@ class SpectrumAnalyzer {
                     val rate = (samplingRate.takeIf { it > 0 }
                         ?: runCatching { visualizer?.samplingRate }.getOrNull()
                         ?: 44100).toFloat()
-                    val binCount = fft.size / 2
-                    val maxFrequency = rate / 2f
+                    val fftSize = fft.size
+                    val lastBin = fftSize / 2
                     val ratio = MAX_FREQ / MIN_FREQ
                     val bands = FloatArray(Frequencies.BAND_COUNT)
+
+                    // Format FFT Visualizer: [0]=DC, [1]=Nyquist, lalu pasangan (real, imajiner)
+                    // untuk k = 1..(n/2 - 1) pada indeks 2k dan 2k+1; frekuensi bin k = k * rate / n.
+                    fun magnitudeAt(bin: Int): Float {
+                        val k = bin.coerceIn(0, lastBin)
+                        val magnitude = when (k) {
+                            0 -> abs(fft[0].toInt()).toFloat()
+                            lastBin -> abs(fft[1].toInt()).toFloat()
+                            else -> hypot((fft[k * 2].toInt() and 0xFF).toDouble(),
+                                (fft[k * 2 + 1].toInt() and 0xFF).toDouble()).toFloat()
+                        }
+                        return (magnitude / 255f).coerceIn(0f, 1f)
+                    }
 
                     for (band in 0 until Frequencies.BAND_COUNT) {
                         val lowFreq = MIN_FREQ * ratio.pow(band.toFloat() / Frequencies.BAND_COUNT)
                         val highFreq = MIN_FREQ * ratio.pow((band + 1).toFloat() / Frequencies.BAND_COUNT)
-                        val binLow = ((lowFreq / maxFrequency) * binCount).toInt()
-                            .coerceIn(1, (binCount - 1).coerceAtLeast(1))
-                        val binHigh = ((highFreq / maxFrequency) * binCount).toInt()
-                            .coerceIn(binLow, (binCount - 1).coerceAtLeast(binLow))
-                        var magnitude = 0
+                        val binLow = (lowFreq * fftSize / rate).toInt().coerceIn(0, lastBin)
+                        val binHigh = (highFreq * fftSize / rate).toInt().coerceIn(binLow, lastBin)
+                        var magnitude = 0f
                         for (bin in binLow..binHigh) {
-                            if (bin < fft.size) {
-                                magnitude = max(magnitude, fft[bin].toInt() and 0xFF)
-                            }
+                            magnitude = max(magnitude, magnitudeAt(bin))
                         }
-                        val raw = (magnitude / 255f).coerceIn(0f, 1f)
                         val previous = smoothed[band]
-                        val next = max(raw, previous * 0.74f)
+                        val next = max(magnitude, previous * 0.74f)
                         smoothed[band] = next
                         bands[band] = next
                     }

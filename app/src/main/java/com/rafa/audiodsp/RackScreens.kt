@@ -562,7 +562,6 @@ fun Rack4PresetScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        StatusBanner(state.statusMessage, state.statusIsError)
         PresetManagerPanel(
             state = state,
             onApplyPreset = { viewModel.applyPreset(it) },
