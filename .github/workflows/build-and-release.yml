@@ -94,15 +94,33 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.create_release && inputs.build_type != 'debug')
 
     steps:
-      - name: Validate Release Tag
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      - name: Checkout Code (Full History)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and Validate Release Tag
+        id: release_tag
         env:
           INPUT_TAG: ${{ inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_FULL: ${{ github.ref }}
         run: |
-          if [ -z "${INPUT_TAG//[[:space:]]/}" ]; then
+          TRIMMED_TAG="$(echo "$INPUT_TAG" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [[ "$REF_FULL" != refs/tags/* ]] && [ -z "$TRIMMED_TAG" ]; then
             echo "::error::tag_name wajib diisi saat membuat release secara manual dari branch."
             exit 1
           fi
+          TAG="${TRIMMED_TAG:-$REF_NAME}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Generate Release Notes
+        env:
+          RELEASE_TAG: ${{ steps.release_tag.outputs.tag }}
+        run: |
+          sed -i 's/\r$//' scripts/generate-release-notes.sh
+          chmod +x scripts/generate-release-notes.sh
+          ./scripts/generate-release-notes.sh "$RELEASE_TAG" RELEASE_NOTES.md
 
       - name: Download Release APK Artifact
         uses: actions/download-artifact@v4
@@ -113,8 +131,9 @@ jobs:
       - name: Create Release and Upload Assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          tag_name: ${{ steps.release_tag.outputs.tag }}
           target_commitish: ${{ github.sha }}
+          body_path: RELEASE_NOTES.md
           files: |
             artifacts/app-release-apk/*.apk
         env:
