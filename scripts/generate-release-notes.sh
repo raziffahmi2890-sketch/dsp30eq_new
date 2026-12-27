@@ -27,6 +27,9 @@ IMPROVEMENTS=""
 OTHERS=""
 TOTAL=0
 
+SKIP_CI_REGEX='\[skip[[:space:]]ci\]'
+CC_REGEX='^([a-zA-Z]+)(\(([^)]+)\))?(!)?:[[:space:]]+(.+)$'
+
 append_line() {
   local current="$1"
   local line="$2"
@@ -42,7 +45,7 @@ while IFS=$'\t' read -r hash subject; do
   [ -z "$subject" ] && continue
 
   # Lewati commit bertanda [skip ci]
-  if [[ "$subject" =~ \[skip[[:space:]]ci\] ]]; then
+  if [[ "$subject" =~ $SKIP_CI_REGEX ]]; then
     continue
   fi
 
@@ -51,7 +54,7 @@ while IFS=$'\t' read -r hash subject; do
   DESC="$subject"
 
   # Parse format Conventional Commits hanya untuk prefix yang dikenali
-  if [[ "$subject" =~ ^([a-zA-Z]+)(\(([^)]+)\))?(!)?:[[:space:]]+(.+)$ ]]; then
+  if [[ "$subject" =~ $CC_REGEX ]]; then
     CANDIDATE_TYPE="${BASH_REMATCH[1],,}"
     case "$CANDIDATE_TYPE" in
       feat|feature|fix|bugfix|hotfix|perf|refactor|style|ui|ux|design|chore|ci|docs|build|test)
