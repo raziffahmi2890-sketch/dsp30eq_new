@@ -32,6 +32,8 @@ class DspAudioEngine private constructor() {
     private var limiterAvailable = false
     private var bassBoostAvailable = false
     private var virtualizerAvailable = false
+    @Volatile
+    private var lastError: String? = null
 
     private val _state = MutableStateFlow(EngineState())
     val state: StateFlow<EngineState> = _state
@@ -164,7 +166,8 @@ class DspAudioEngine private constructor() {
             dp.enabled = enabled
             updateAuxEnabled(enabled, currentSettings)
             true
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            lastError = e.message
             false
         }
         val active = applied && enabled
@@ -176,7 +179,7 @@ class DspAudioEngine private constructor() {
         _state.value = _state.value.copy(
             status = status,
             isEnabled = active,
-            error = if (applied) _state.value.error else "Gagal mengubah status DSP",
+            error = if (applied) _state.value.error else lastError ?: "Gagal mengubah status DSP",
             output = buildOutputInfo(status)
         )
     }
@@ -340,6 +343,7 @@ class DspAudioEngine private constructor() {
         _state.value = _state.value.copy(
             error = if (hadError) "Sebagian parameter DSP tidak didukung perangkat" else null
         )
+        lastError = if (hadError) "Sebagian parameter DSP tidak didukung perangkat" else null
     }
 
     private fun updateAuxEnabled(masterEnabled: Boolean, settings: DspSettings) {
