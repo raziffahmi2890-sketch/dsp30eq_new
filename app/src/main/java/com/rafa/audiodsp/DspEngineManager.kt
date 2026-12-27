@@ -11,6 +11,7 @@ import android.os.Build
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Production-ready Global Output DSP Engine attached to audioSessionId = 0 (global mix).
@@ -228,8 +229,11 @@ class DspEngineManager private constructor() {
                     val limiter = dp.getLimiterByChannelIndex(channel)
                     if (limiter != null) {
                         limiter.isEnabled = settings.limiter.enabled
-                        limiter.ceiling = settings.limiter.ceilingDb
+                        limiter.threshold = settings.limiter.thresholdDb
+                        limiter.ratio = settings.limiter.ratio
+                        limiter.attackTime = settings.limiter.attackMs
                         limiter.releaseTime = settings.limiter.releaseMs
+                        limiter.postGain = 0f
                         dp.setLimiterByChannelIndex(channel, limiter)
                     }
                 }
@@ -237,13 +241,13 @@ class DspEngineManager private constructor() {
 
             // Aux Effects (BassBoost / Virtualizer)
             bassBoost?.let { bb ->
-                if (bb.controller != null && bb.strengthSupported) {
-                    bb.setStrength(settings.fx.bassBoost.toInt().coerceIn(0, 1000))
+                if (bb.strengthSupported) {
+                    bb.setStrength(settings.fx.bassBoost.toInt().coerceIn(0, 1000).toShort())
                 }
             }
             virtualizer?.let { virt ->
-                if (virt.controller != null && virt.strengthSupported) {
-                    virt.setStrength(settings.fx.virtualizer.toInt().coerceIn(0, 1000))
+                if (virt.strengthSupported) {
+                    virt.setStrength(settings.fx.virtualizer.toInt().coerceIn(0, 1000).toShort())
                 }
             }
         }.onFailure { e ->
