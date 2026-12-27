@@ -39,6 +39,9 @@ fun DspHomeScreen(viewModel: DspViewModel) {
                     onMasterToggle = { viewModel.toggleMaster() },
                     compact = compact
                 )
+                if (state.statusMessage != null) {
+                    StatusBanner(state.statusMessage, state.statusIsError)
+                }
                 RackTabBar(
                     selected = state.selectedRack,
                     onSelect = { viewModel.selectRack(it) },

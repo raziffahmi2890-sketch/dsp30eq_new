@@ -7,6 +7,8 @@ import android.media.audiofx.Virtualizer
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
@@ -51,10 +53,11 @@ class DspAudioEngine private constructor() {
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             _state.value = EngineState(
+                status = EngineStatus.UNSUPPORTED,
                 isEnabled = false,
                 initialized = false,
                 error = "DynamicsProcessing membutuhkan Android 9 (API 28) ke atas",
-                output = buildOutputInfo()
+                output = buildOutputInfo(EngineStatus.UNSUPPORTED)
             )
             return
         }
@@ -111,10 +114,11 @@ class DspAudioEngine private constructor() {
         if (created == null) {
             dynamicsProcessing = null
             _state.value = EngineState(
+                status = EngineStatus.UNSUPPORTED,
                 isEnabled = false,
                 initialized = false,
                 error = lastError ?: "DynamicsProcessing tidak tersedia pada perangkat ini",
-                output = buildOutputInfo()
+                output = buildOutputInfo(EngineStatus.UNSUPPORTED)
             )
             return
         }
@@ -134,10 +138,12 @@ class DspAudioEngine private constructor() {
         }.getOrDefault(false)
 
         applyInternal(currentSettings)
+        val status = if (created.enabled) EngineStatus.ACTIVE else EngineStatus.BYPASSED
         _state.value = _state.value.copy(
+            status = status,
+            isEnabled = created.enabled,
             initialized = true,
-            error = null,
-            output = buildOutputInfo()
+            output = buildOutputInfo(status)
         )
     }
 
@@ -145,7 +151,10 @@ class DspAudioEngine private constructor() {
     fun setEnabled(enabled: Boolean) {
         val dp = dynamicsProcessing
         if (dp == null) {
-            _state.value = _state.value.copy(isEnabled = false)
+            _state.value = _state.value.copy(
+                status = EngineStatus.UNSUPPORTED,
+                isEnabled = false
+            )
             return
         }
         val applied = try {
@@ -158,9 +167,17 @@ class DspAudioEngine private constructor() {
         } catch (_: RuntimeException) {
             false
         }
+        val active = applied && enabled
+        val status = when {
+            !applied -> EngineStatus.ERROR
+            active -> EngineStatus.ACTIVE
+            else -> EngineStatus.BYPASSED
+        }
         _state.value = _state.value.copy(
-            isEnabled = applied && enabled,
-            error = if (applied) _state.value.error else "Gagal mengubah status DSP"
+            status = status,
+            isEnabled = active,
+            error = if (applied) _state.value.error else "Gagal mengubah status DSP",
+            output = buildOutputInfo(status)
         )
     }
 
@@ -179,7 +196,7 @@ class DspAudioEngine private constructor() {
     /** Memperbarui informasi format output & perangkat aktif. */
     @Synchronized
     fun refreshOutputInfo() {
-        _state.value = _state.value.copy(output = buildOutputInfo())
+        _state.value = _state.value.copy(output = buildOutputInfo(_state.value.status))
     }
 
     @Synchronized
@@ -203,9 +220,10 @@ class DspAudioEngine private constructor() {
         bassBoostAvailable = false
         virtualizerAvailable = false
         _state.value = EngineState(
+            status = EngineStatus.UNSUPPORTED,
             isEnabled = false,
             initialized = false,
-            output = buildOutputInfo()
+            output = buildOutputInfo(EngineStatus.UNSUPPORTED)
         )
     }
 
@@ -310,6 +328,8 @@ class DspAudioEngine private constructor() {
                     limiter.ratio = settings.limiter.ratio
                     limiter.threshold = settings.limiter.thresholdDb
                     limiter.postGain = 0f
+                    // Kanal L/R dibuka bersama agar limiter tidak menggeser image stereo.
+                    limiter.linkGroup = 0
                     dp.setLimiterByChannelIndex(channel, limiter)
                 }
             } catch (_: RuntimeException) {
@@ -317,9 +337,8 @@ class DspAudioEngine private constructor() {
             }
         }
 
-        val state = _state.value
-        _state.value = state.copy(
-            error = if (hadError) "Sebagian parameter DSP tidak didukung perangkat" else state.error
+        _state.value = _state.value.copy(
+            error = if (hadError) "Sebagian parameter DSP tidak didukung perangkat" else null
         )
     }
 
@@ -350,34 +369,42 @@ class DspAudioEngine private constructor() {
     }
 
     /**
-     * Memetakan kurva 30 band ke jumlah band EQ hardware.
-     * Jika hardware hanya mendukung N < 30 band, dipilih N frekuensi ISO
-     * yang tersebar merata dan gain diambil dari band terdekat.
+     * Memetakan kurva 30 band ke seluruh band EQ hardware (bisa lebih sedikit atau
+     * lebih banyak dari 30 band). Frekuensi cutoff diinterpolasi pada skala logaritmik
+     * agar jumlah band apa pun tetap menutup rentang 25 Hz – 20 kHz.
      */
     private fun mapCurveToHardware(gains: List<Float>, hardwareBands: Int): List<Pair<Float, Float>> {
-        val count = minOf(hardwareBands, Frequencies.BAND_COUNT)
-        return List(count) { band ->
-            val sourceIndex = if (count == 1) {
-                Frequencies.BAND_COUNT / 2
+        if (hardwareBands <= 0) return emptyList()
+        val mappedGains = EqBandMapper.mapToHardwareBands(gains, hardwareBands)
+        val minFreq = Frequencies.iso30.first()
+        val maxFreq = Frequencies.iso30.last()
+        val logRatio = ln(maxFreq / minFreq)
+        return List(hardwareBands) { band ->
+            val frequency = if (hardwareBands == Frequencies.BAND_COUNT) {
+                Frequencies.iso30[band]
+            } else if (hardwareBands == 1) {
+                exp(ln(minFreq) + logRatio / 2f)
             } else {
-                (band * (Frequencies.BAND_COUNT - 1).toFloat() / (count - 1)).roundToInt()
-                    .coerceIn(0, Frequencies.BAND_COUNT - 1)
+                val pos = band.toFloat() / (hardwareBands - 1)
+                val index = (pos * (Frequencies.BAND_COUNT - 1)).toInt()
+                    .coerceIn(0, Frequencies.BAND_COUNT - 2)
+                val fraction = pos * (Frequencies.BAND_COUNT - 1) - index
+                val low = Frequencies.iso30[index]
+                val high = Frequencies.iso30[index + 1]
+                exp(ln(low.toDouble()) + ln(high / low) * fraction).toFloat()
             }
-            Frequencies.iso30[sourceIndex] to gains[sourceIndex]
+            frequency to mappedGains[band]
         }
     }
 
+    /** Membagi rentang 60 Hz – 20 kHz secara logaritmik untuk semua band MBC. */
     private fun mbcFrequency(index: Int, bandCount: Int): Float {
-        val frequencies = listOf(80f, 250f, 600f, 1500f, 4000f, 10000f)
-        if (bandCount >= frequencies.size) {
-            return frequencies.getOrElse(index) { frequencies.last() }
-        }
-        val pos = if (bandCount <= 1) 0f else index.toFloat() / (bandCount - 1)
-        val source = (pos * (frequencies.size - 1)).roundToInt().coerceIn(0, frequencies.size - 1)
-        return frequencies[source]
+        if (bandCount <= 1) return MBC_MAX_FREQ
+        val pos = index.toFloat() / (bandCount - 1)
+        return (MBC_MIN_FREQ * exp(ln(MBC_MAX_FREQ / MBC_MIN_FREQ) * pos)).toFloat()
     }
 
-    private fun buildOutputInfo(): OutputInfo {
+    private fun buildOutputInfo(status: EngineStatus = _state.value.status): OutputInfo {
         val manager = deviceProfiles
         return OutputInfo(
             sampleRate = manager?.outputSampleRate() ?: 48000,
@@ -390,7 +417,9 @@ class DspAudioEngine private constructor() {
             mbcAvailable = mbcAvailable,
             limiterAvailable = limiterAvailable,
             bassBoostAvailable = bassBoostAvailable,
-            virtualizerAvailable = virtualizerAvailable
+            virtualizerAvailable = virtualizerAvailable,
+            status = status,
+            errorMessage = _state.value.error
         )
     }
 
@@ -399,6 +428,8 @@ class DspAudioEngine private constructor() {
     companion object {
         private const val CHANNEL_COUNT = 2
         private const val BALANCE_MAX_DB = 6f
+        private const val MBC_MIN_FREQ = 60f
+        private const val MBC_MAX_FREQ = 20000f
 
         @Volatile
         private var instance: DspAudioEngine? = null

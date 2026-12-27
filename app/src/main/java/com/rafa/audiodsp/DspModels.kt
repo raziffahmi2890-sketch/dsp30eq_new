@@ -57,11 +57,11 @@ data class MbcSettings(
     val kneeDb: Float = 6f
 ) {
     fun sanitized(): MbcSettings = copy(
-        thresholdDb = thresholdDb.coerceIn(-60f, 0f),
-        ratio = ratio.coerceIn(1f, 20f),
-        attackMs = attackMs.coerceIn(0.1f, 200f),
-        releaseMs = releaseMs.coerceIn(5f, 2000f),
-        kneeDb = kneeDb.coerceIn(0f, 30f)
+        thresholdDb = thresholdDb.takeIf { it.isFinite() }?.coerceIn(-60f, 0f) ?: -18f,
+        ratio = ratio.takeIf { it.isFinite() }?.coerceIn(1f, 20f) ?: 2.5f,
+        attackMs = attackMs.takeIf { it.isFinite() }?.coerceIn(0.1f, 200f) ?: 10f,
+        releaseMs = releaseMs.takeIf { it.isFinite() }?.coerceIn(5f, 2000f) ?: 120f,
+        kneeDb = kneeDb.takeIf { it.isFinite() }?.coerceIn(0f, 30f) ?: 6f
     )
 }
 
@@ -73,10 +73,10 @@ data class LimiterSettings(
     val releaseMs: Float = 60f
 ) {
     fun sanitized(): LimiterSettings = copy(
-        thresholdDb = thresholdDb.coerceIn(-20f, 0f),
-        ratio = ratio.coerceIn(1f, 20f),
-        attackMs = attackMs.coerceIn(0.1f, 100f),
-        releaseMs = releaseMs.coerceIn(5f, 1000f)
+        thresholdDb = thresholdDb.takeIf { it.isFinite() }?.coerceIn(-20f, 0f) ?: -1f,
+        ratio = ratio.takeIf { it.isFinite() }?.coerceIn(1f, 20f) ?: 8f,
+        attackMs = attackMs.takeIf { it.isFinite() }?.coerceIn(0.1f, 100f) ?: 5f,
+        releaseMs = releaseMs.takeIf { it.isFinite() }?.coerceIn(5f, 1000f) ?: 60f
     )
 }
 
@@ -87,9 +87,9 @@ data class FxSettings(
     val bypass: Boolean = false
 ) {
     fun sanitized(): FxSettings = copy(
-        bassBoost = bassBoost.coerceIn(0f, 1000f),
-        virtualizer = virtualizer.coerceIn(0f, 1000f),
-        balance = balance.coerceIn(-100f, 100f)
+        bassBoost = bassBoost.takeIf { it.isFinite() }?.coerceIn(0f, 1000f) ?: 0f,
+        virtualizer = virtualizer.takeIf { it.isFinite() }?.coerceIn(0f, 1000f) ?: 0f,
+        balance = balance.takeIf { it.isFinite() }?.coerceIn(-100f, 100f) ?: 0f
     )
 }
 
