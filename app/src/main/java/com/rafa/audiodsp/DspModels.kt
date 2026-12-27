@@ -127,10 +127,13 @@ data class OutputInfo(
     val mbcAvailable: Boolean = false,
     val limiterAvailable: Boolean = false,
     val bassBoostAvailable: Boolean = false,
-    val virtualizerAvailable: Boolean = false
+    val virtualizerAvailable: Boolean = false,
+    val status: EngineStatus = EngineStatus.UNSUPPORTED,
+    val errorMessage: String? = null
 )
 
 data class EngineState(
+    val status: EngineStatus = EngineStatus.UNSUPPORTED,
     val isEnabled: Boolean = false,
     val initialized: Boolean = false,
     val error: String? = null,
